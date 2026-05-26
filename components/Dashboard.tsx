@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import GridLayout, { Layout, WidthProvider } from 'react-grid-layout';
+import * as RGL from 'react-grid-layout';
+import type { Layout } from 'react-grid-layout';
 
-import supabase from '../lib/supabaseClient';
+import { getSupabaseClient } from '../lib/supabaseClient';
 import Widget from './Widget';
 
 type WidgetRow = {
@@ -13,7 +14,9 @@ type WidgetRow = {
   layout?: { x: number; y: number; w: number; h: number };
 };
 
-const Grid = WidthProvider(GridLayout);
+const GridLayout = (RGL as any).default ?? RGL;
+const WidthProvider = (RGL as any).WidthProvider;
+const Grid = WidthProvider ? WidthProvider(GridLayout) : GridLayout;
 
 const DEFAULT_LAYOUT = { x: 0, y: 0, w: 3, h: 3 };
 
@@ -32,9 +35,11 @@ export default function Dashboard() {
   const [title, setTitle] = useState<string>('');
   const [dataText, setDataText] = useState<string>('{\n  "label": "New widget"\n}');
   const [formError, setFormError] = useState<string | null>(null);
+  const supabase = useMemo(() => getSupabaseClient(), []);
 
   // load widgets from Supabase
   async function load() {
+    if (!supabase) return;
     const { data, error } = await supabase.from('widgets').select('*').order('created_at', { ascending: true });
     if (error) {
       console.error('Error fetching widgets', error);
@@ -50,6 +55,7 @@ export default function Dashboard() {
   }
 
   useEffect(() => {
+    if (!supabase) return;
     let mounted = true;
     load();
 
@@ -87,7 +93,7 @@ export default function Dashboard() {
       mounted = false;
       if (unsub) unsub();
     };
-  }, []);
+  }, [supabase]);
 
   const layout: Layout[] = useMemo(
     () =>
@@ -99,6 +105,7 @@ export default function Dashboard() {
   );
 
   function onLayoutChange(newLayout: Layout[]) {
+    if (!supabase) return;
     const updates: { id: string; layout: WidgetRow['layout'] }[] = [];
     setWidgets((prev) =>
       prev.map((w) => {
@@ -136,6 +143,10 @@ export default function Dashboard() {
   }
 
   async function onSave() {
+    if (!supabase) {
+      setFormError('Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to save widgets.');
+      return;
+    }
     setFormError(null);
     if (!title.trim()) {
       setFormError('Title is required.');
@@ -176,6 +187,16 @@ export default function Dashboard() {
       setFormError('Failed to update widget.');
       return;
     }
+  }
+
+  if (!supabase) {
+    return (
+      <div className="w-full">
+        <div className="rounded bg-white p-4 text-sm shadow-sm dark:bg-zinc-900">
+          Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in <code>.env.local</code> to load widgets.
+        </div>
+      </div>
+    );
   }
 
   return (
